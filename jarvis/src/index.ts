@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process"
-import { appendFile, mkdir, readdir, stat, unlink, writeFile } from "node:fs/promises"
+import { appendFile, mkdir, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises"
 import net from "node:net"
 import { homedir } from "node:os"
 import path from "node:path"
@@ -473,6 +473,29 @@ export default Plugin.define({
           await probeLog(`${new Date().toISOString()} interrupt error ${String(error)}`)
           return { ok: false }
         }
+      },
+
+      // Mobile / remote voice calls: synthesize a phrase and return the audio inline (base64),
+      // since the caller can't read server-side temp files.
+      speak: async (input) => {
+        const { text, engine, voice, dir } = input as {
+          text: string
+          engine?: "silero" | "piper"
+          voice?: string
+          dir?: string
+        }
+        const clean = String(text || "").trim()
+        if (!clean) throw new Error("speak: empty text")
+        const targetDir = String(dir || (ctx as any).location?.directory || process.cwd())
+        const started = Date.now()
+        const out =
+          engine === "piper"
+            ? await synthesizePiper({ text: clean, dir: targetDir, voice: voice || "ryan" })
+            : await synthesizeSilero({ text: clean, dir: targetDir, voice: voice || "eugene" })
+        const bytes = await readFile(out.path)
+        const ms = Date.now() - started
+        await probeLog(`${new Date().toISOString()} speak ok ms=${ms} chars=${clean.length} engine=${engine || "silero"} voice=${voice || (engine === "piper" ? "ryan" : "eugene")}`)
+        return { audioBase64: bytes.toString("base64"), mime: out.mime, ms }
       },
 
       voiceState: async (input) => {

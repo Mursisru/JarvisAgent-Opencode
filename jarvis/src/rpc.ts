@@ -157,6 +157,29 @@ export const JarvisRpc = Rpc.define({
         additionalProperties: false,
       },
     },
+    speak: {
+      input: {
+        type: "object",
+        properties: {
+          text: { type: "string" },
+          engine: { type: "string", enum: ["silero", "piper"] },
+          voice: { type: "string" },
+          dir: { type: "string" },
+        },
+        required: ["text"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          audioBase64: { type: "string" },
+          mime: { type: "string" },
+          ms: { type: "number" },
+        },
+        required: ["audioBase64", "mime", "ms"],
+        additionalProperties: false,
+      },
+    },
     voiceState: {
       input: {
         type: "object",
