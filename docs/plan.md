@@ -1,5 +1,7 @@
 # Jarvis для OpenCode Desktop — полный план
 
+> **Статус: MVP завершён, план закрыт 24.12.2026.** Реализованы M0–M4 (M4 без realtime: GPT Live и встроенные Voice Calls отклонены пользователем). Итоги — `docs/status.md`, репозиторий — https://github.com/Mursisru/JarvisAgent-Opencode (MIT). Дальнейшие идеи (realtime и т.п.) — за рамками этого плана.
+>
 > Правила проекта — `AGENTS.md`. Статус — `docs/status.md`. Замеры — `docs/benchmark-results.md`.
 
 ## 1. Цель

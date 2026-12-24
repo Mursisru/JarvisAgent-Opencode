@@ -1,16 +1,19 @@
 # Статус реализации
 
+**MVP завершён, план закрыт 24.12.2026.** Плагин работает как голосовой агент Джарвис для OpenCode Desktop V2 и опубликован на GitHub под MIT.
+
 | Этап | Статус | Заметки |
 |---|---|---|
 | Правила и план | ✅ | `AGENTS.md`, `docs/plan.md`, `.opencode/memory/project.md` |
-| M0 — разведка, скелет, бенчмарки | 🔄 почти готов | плагин грузится, RPC работает, Audio проверен; бенчмарки STT/TTS/LLM и wake — впереди |
-| M1 — базовый голосовой цикл | ✅ работает (проверено пользователем) | `/jarvis` в текущей сессии, whisper.cpp локально, TTS, субтитры, выключение двойным кликом |
-| M2 — субтитры v2, настройки, hands-free | 🔄 код готов, страница настроек проверена; живой тест hands-free (VAD/автопрослушивание) — за пользователем | орб отменён, субтитры с историей/анимацией/автоскрытием, Settings › Jarvis |
-| M3 — wake-word, whisper.cpp, hands-free, permissions | ✅ (код + live PTT/хоткеи/демон; голос в микрофон — за пользователем) | wake-демон Vosk + ffmpeg, глобальные хоткеи, pre-roll 1.5 с + VAD, whisper-транскрипция, стоп-слова-перебивание, голосовые permissions |
-| M4 — опции/полировка | ⏳ | |
+| M0 — разведка, скелет, бенчмарки | ✅ | плагин грузится (server + GUI), RPC работает, Audio проверен, замеры в `docs/benchmark-results.md` |
+| M1 — базовый голосовой цикл | ✅ работает | `/jarvis` в текущей сессии, локальный whisper.cpp (STT), Silero TTS (RU), субтитры, перебивание и выключение |
+| M2 — субтитры v2, настройки, hands-free | ✅ | субтитры по фразам с автозатуханием (прошлая фраза — опционально), страница Settings › Jarvis, голосовые вопросы и permissions, `jarvis_*` инструменты, idle auto-off |
+| M3 — wake-word, whisper.cpp, hands-free, permissions | ✅ | wake-демон Vosk + ffmpeg + глобальные хоткеи, pre-roll 1.5 с + VAD, одна whisper-транскрипция на команду, стоп-слова-перебивание, голосовые permissions (once/reject) |
+| M4 — опции/полировка | ✅ (MVP, кроме realtime) | English TTS Piper `en_US-ryan-high` + умная маршрутизация RU/EN; плавающий индикатор вне окна; своё слово пробуждения 1–2 слова; README + npm-метаданные; GitHub `Mursisru/JarvisAgent-Opencode` (MIT). Realtime GPT Live / Voice Calls отклонены; `npm publish` ждёт входа в npm |
 
 ## Журнал
 
+- 24.12.2026 — **MVP завершён, план закрыт.** Таблица статусов обновлена (M0–M4 ✅, M4 MVP без realtime), в `docs/plan.md` и `docs/status.md` зафиксировано закрытие; проект на GitHub `Mursisru/JarvisAgent-Opencode`, лицензия MIT. Необязательный остаток: `npm publish` (нужен вход в npm) и любые realtime-эксперименты — вне закрытого плана.
 - 24.12.2026 — **фикс настройки «Слово пробуждения».** Поле `ui.field` не давало вводить текст (memo страницы настроек не перерисовывался при вводе). Заменено на кнопку «Изменить…» → модальный ввод `Dialog.PromptAsync` (title/body/initial/placeholder/confirmLabel), сохранение по «Сохранить», значение нормализуется (1–2 слова, до 40 символов, пусто → «джарвис») и сразу уходит в `wakeControl` (файл `wake-word` читается демоном на лету). Тесты 23/23; GUI перезагружен 14:08:15.
 - 24.12.2026 — **GPT Live и похожие realtime-решения отклонены пользователем (пока).** Экспериментальный `/api/experimental/voice/session` (gpt-live-1.1, только WebRTC) и встроенные экспериментальные Voice Calls не внедряем; M4 закрыт без realtime-пункта (индикатор вне окна и своё слово пробуждения реализованы). Переход к тестированию.
 - 24.12.2026 — **проект опубликован на GitHub под MIT.** Созданы `LICENSE` (MIT, 2026, Mursisru; копия в `jarvis/LICENSE`), `.gitignore` (исключены `temp/`, `node_modules/`, `.opencode/memory/`, `__pycache__/`, логи). `jarvis/package.json`: license MIT, author, homepage/repository/bugs на `https://github.com/Mursisru/JarvisAgent-Opencode`; `plugin.toml`: license/authors/homepage. Git-репозиторий инициализирован (ветка `main`), первый коммит `051232c` («feat: add Jarvis voice agent plugin for OpenCode Desktop»), публичный репозиторий `https://github.com/Mursisru/JarvisAgent-Opencode` создан и запушен (`gh repo create --public --push`). npm-публикация (имя `opencode-jarvis` свободно) ждёт `npm adduser`.
