@@ -86,9 +86,13 @@ module.exports = plugin.defineWindow((ctx) => {
 
   const state = {
     sessionId: undefined,
+    isDraft: false,
     directory: undefined,
     active: false,
     jarvisSessionID: null,
+    pendingSessionID: null,
+    agentEpoch: 0,
+    suppressInitialAgent: false,
     capture: null,
     capturePending: false,
     levelConn: null,
@@ -233,7 +237,8 @@ module.exports = plugin.defineWindow((ctx) => {
     })
   }
 
-  function turnOff(reason) {
+  function turnOff(reason, opts) {
+    const quiet = Boolean(opts && opts.quiet)
     const pendingQuestion = state.question
     state.question = null
     state.qToken = (state.qToken || 0) + 1
@@ -271,7 +276,7 @@ module.exports = plugin.defineWindow((ctx) => {
     } catch {}
     clearCaption()
     log("jarvis off", { reason })
-    Toast.Info("Jarvis", "Джарвис выключен")
+    if (!quiet) Toast.Info("Jarvis", "Джарвис выключен")
   }
 
   function onCaptionPress() {
@@ -439,15 +444,10 @@ module.exports = plugin.defineWindow((ctx) => {
       if (props) {
         // Draft (new chat) routes have no sessionId: clear the previous session so voice
         // prompts never leak into the chat that was open before.
-        const nextSid = props.sessionId || undefined
-        if (nextSid !== state.sessionId) {
-          state.sessionId = nextSid
-          log("session scope", { sessionId: nextSid || null, draft: Boolean(props.draft), dir: props.directory || null })
-        }
-        if (props.directory) state.directory = props.directory
+        handleSessionScope(props.sessionId || undefined, Boolean(props.draft), props.directory)
       }
       try {
-        if (Composer.Active()) checkAgentMode(Composer.Agent(), "render")
+        if (Composer.Active() && !state.sessionId) checkAgentMode(Composer.Agent(), "render")
       } catch {}
       const text = state.captionText
       if (!text) return null
@@ -513,24 +513,122 @@ module.exports = plugin.defineWindow((ctx) => {
   })
 
   // ---------------------------------------------------------------------------
+  // Session scope: agent mode and voice state belong to one session at a time.
+  // Switching sessions stops voice in the old one; the new session's agent is read
+  // from the server (never from another session's composer state).
+  // ---------------------------------------------------------------------------
+  function scopeKey() {
+    return state.sessionId ? "s:" + state.sessionId : "d:" + String(state.directory || "") + ":" + (state.isDraft ? "1" : "0")
+  }
+
+  function fallbackSessionAgent(sid, epoch) {
+    task.delay(0.05, () => {
+      if (state.sessionId !== sid || state.agentEpoch !== epoch) return
+      try {
+        if (Composer.Active()) checkAgentMode(Composer.Agent(), "agent-fallback")
+      } catch {}
+    })
+  }
+
+  function fetchSessionAgent(sid) {
+    const epoch = ++state.agentEpoch
+    if (!sid) return
+    rpc("sessionAgent", { sessionID: sid })
+      .then((res) => {
+        if (state.sessionId !== sid || state.agentEpoch !== epoch) return
+        const agent = String((res && res.agent) || "").trim()
+        if (agent) checkAgentMode(agent, "session-info")
+        else fallbackSessionAgent(sid, epoch)
+      })
+      .catch((error) => {
+        log("session agent fetch error", String((error && error.message) || error))
+        if (state.sessionId === sid && state.agentEpoch === epoch) fallbackSessionAgent(sid, epoch)
+      })
+  }
+
+  function handleSessionScope(nextSid, nextDraft, directory) {
+    const prevSid = state.sessionId
+    const prevDraft = state.isDraft
+    if (nextSid === prevSid && Boolean(nextDraft) === Boolean(prevDraft)) {
+      if (directory) state.directory = directory
+      return
+    }
+    // Draft -> its freshly created session stays the same conversation: don't cut voice.
+    const adopting = !prevSid && Boolean(nextSid) && (state.pendingSessionID === nextSid || state.jarvisSessionID === nextSid)
+    const hadVoice =
+      state.active ||
+      state.capture ||
+      state.capturePending ||
+      state.speaking ||
+      state.speechQueue.length > 0 ||
+      state.pending > 0 ||
+      Boolean(state.question) ||
+      state.phase !== "idle"
+    if (!adopting) {
+      if (hadVoice) turnOff("session-switch", { quiet: true })
+      state.jarvisSessionID = null
+      state.pendingSessionID = null
+      state.agentMode = false
+      state.lastAgent = null
+      state.agentEpoch++
+      // The one-shot "no auto-start" belongs only to the fresh draft opened by jarvis_new_session.
+      if (nextSid) state.suppressInitialAgent = false
+    }
+    state.sessionId = nextSid
+    state.isDraft = Boolean(nextDraft)
+    if (directory) state.directory = directory
+    state.idleOffToken = (state.idleOffToken || 0) + 1
+    log("session scope", { sessionId: nextSid || null, draft: Boolean(nextDraft), dir: directory || null, adopting })
+    if (nextSid) {
+      if (adopting) state.pendingSessionID = null
+      fetchSessionAgent(nextSid)
+    } else {
+      const draftToken = Boolean(nextDraft)
+      task.defer(() => {
+        if (state.sessionId || state.isDraft !== draftToken) return
+        try {
+          if (Composer.Active()) checkAgentMode(Composer.Agent(), "draft-scope")
+        } catch {}
+      })
+    }
+    notifyChanged()
+  }
+
+  // ---------------------------------------------------------------------------
   // Agent mode: selecting the "jarvis" agent turns voice mode on (starts listening);
   // switching to any other agent turns it off.
   // ---------------------------------------------------------------------------
   function checkAgentMode(agent, source) {
     const name = agent || null
-    if (name === state.lastAgent) return
-    state.lastAgent = name
+    if (state.suppressInitialAgent && source === "event") {
+      state.suppressInitialAgent = false
+      state.lastAgent = null
+    }
+    const token = `${scopeKey()}|${name || ""}`
+    if (token === state.lastAgent) return
+    state.lastAgent = token
     if (name === "jarvis") {
+      if (state.suppressInitialAgent && source !== "event") {
+        state.agentMode = false
+        log("agent auto-start suppressed", { source, sessionID: state.sessionId || null })
+        return
+      }
       state.agentMode = true
-      log("agent mode on", { source })
+      log("agent mode on", { source, sessionID: state.sessionId || null })
       if (!state.capture && !state.capturePending && state.active !== true) {
-        if (source === "render") task.defer(() => { if (state.agentMode && !state.capture && !state.capturePending) void startListening() })
-        else void startListening()
+        if (source === "render" || source === "draft-scope" || source === "session-info" || source === "agent-fallback") {
+          const tokenScope = scopeKey()
+          task.defer(() => {
+            if (state.agentMode && scopeKey() === tokenScope && !state.capture && !state.capturePending) void startListening()
+          })
+        } else void startListening()
       }
     } else if (state.agentMode) {
       state.agentMode = false
       log("agent mode off", { source, agent: name })
       turnOff("agent-changed")
+    } else if (state.suppressInitialAgent) {
+      state.suppressInitialAgent = false
     }
   }
 
@@ -706,9 +804,9 @@ module.exports = plugin.defineWindow((ctx) => {
     const sub = (prefix, fn) => state.eventConns.push(Server.OnEvent(prefix).Connect(fn))
     sub("session.agent.selected", (event) => {
       const d = (event && event.data) || {}
-      if (!d.sessionID) return
-      if (state.sessionId && d.sessionID !== state.sessionId) return
-      if (d.sessionID === state.sessionId) checkAgentMode(d.agent, "event")
+      if (!d.sessionID || d.sessionID !== state.sessionId) return
+      state.agentEpoch++
+      checkAgentMode(d.agent, "event")
     })
     sub("session.text.delta", (event) => {
       const d = (event && event.data) || {}
@@ -769,6 +867,7 @@ module.exports = plugin.defineWindow((ctx) => {
       const type = String((event && event.type) || "")
       const d = (event && event.data) || {}
       if (type === "rpc.jarvis.turnOff") onAgentTurnOff(d)
+      else if (type === "rpc.jarvis.newSession") onNewSessionEvent(d)
       else if (type === "rpc.jarvis.question") onQuestionEvent(d)
       else if (type === "rpc.jarvis.wake") onWakeEvent(d)
     })
@@ -805,6 +904,39 @@ module.exports = plugin.defineWindow((ctx) => {
 
   const STOP_RE = /^(стоп|отмена|отмени|хватит|остановись|останови|остановить|останови работу|прекрати|перестань|замолчи|помолчи|прерви|прервись|тихо|стой|стоп джарвис|джарвис стоп|джарвис остановись)[.!?]*$/i
   const OFF_RE = /(выключи(сь)?|отключи(сь)?|заверши( работу)?)\s*(джарвис[а]?|jarvis)?[.!?]*$|^выключи джарвиса/i
+  const NEW_SESSION_RE =
+    /^(?:(?:пожалуйста|окей|ок|эй)[\s,!]+)*(?:(?:джарвис|jarvis)[\s,!]+)?(?:(?:открой|открыть|открывай|создай|создать|создавай|запусти|запустить|начни|начать|давай|сделай|нужна|нужен|хочу)[\s,]+)?(?:мне[\s,]+)?(?:новую|новый|новое|свежую|свежий|свежее)[\s,]+(?:сессию|чат|беседу|диалог|разговор)(?:[\s,]+пожалуйста)?[.!?]*$|^(?:новая|новый|свежая|свежий)[\s,]+(?:сессия|чат)[.!?]*$/i
+
+  function openNewSession(reason) {
+    const dir = state.directory || (Composer.Active() ? Composer.Directory() : undefined)
+    log("new session", { reason, dir: dir || null })
+    if (state.active || state.capture || state.capturePending || state.speaking || state.question || state.phase !== "idle") {
+      turnOff("new-session", { quiet: true })
+    } else {
+      rpc("voiceState", { active: false }).catch(() => {})
+    }
+    state.jarvisSessionID = null
+    state.pendingSessionID = null
+    state.agentMode = false
+    state.lastAgent = null
+    state.suppressInitialAgent = true
+    try {
+      const opened = dir ? Tabs.Open({ directory: dir }) : Tabs.Open({})
+      log("new session tab", { opened: Boolean(opened), dir: dir || null })
+      Toast.Info("Jarvis", "Новая сессия")
+    } catch (error) {
+      log("new session open failed", String((error && error.message) || error))
+      Toast.Error("Jarvis", "Не удалось открыть новую сессию")
+    }
+  }
+
+  function onNewSessionEvent(d) {
+    const sid = String((d && d.sessionID) || "")
+    if (sid && state.sessionId && sid !== state.sessionId) return
+    if (sid && !state.sessionId && state.jarvisSessionID && sid !== state.jarvisSessionID) return
+    log("agent tool newSession", { sessionID: sid || null })
+    openNewSession("agent-tool")
+  }
   const ANSWER_CANCEL_RE = /^(отмена|отмени|стоп|хватит|не надо|передумал|назад|cancel|остановись|останови|прекрати|перестань)[.!?]*$/i
   const PERMISSION_YES_RE = /^(да|ага|угу|конечно|разрешаю|разреши|подтверждаю|можно|давай|ок|окей|хорошо)[.!?]*$/i
   const PERMISSION_NO_RE = /^(нет|неа|не|нельзя|запрещаю|запрети|отмена|отмени|отклоняю|отклони|не разрешаю|стоп)[.!?]*$/i
@@ -966,6 +1098,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const created = await rpc("sessionEnsure", { title: "Джарвис" })
     const sid = created && created.sessionID
     if (sid) {
+      state.pendingSessionID = sid
       try {
         Tabs.Open({ sessionId: sid })
       } catch {}
@@ -1021,6 +1154,10 @@ module.exports = plugin.defineWindow((ctx) => {
       state.phase = "idle"
       scheduleCaptionHide()
       scheduleAutoResume(0.6)
+      return
+    }
+    if (NEW_SESSION_RE.test(text) && text.length < 80) {
+      openNewSession("voice-intent")
       return
     }
     if (OFF_RE.test(text) && text.length < 60) {
@@ -1109,7 +1246,10 @@ module.exports = plugin.defineWindow((ctx) => {
   // Server emits rpc.jarvis.turnOff / rpc.jarvis.question; answers go back via questionReply.
   // ---------------------------------------------------------------------------
   function onAgentTurnOff(d) {
-    log("agent tool turnOff", { sessionID: (d && d.sessionID) || null })
+    const sid = String((d && d.sessionID) || "")
+    if (sid && state.sessionId && sid !== state.sessionId) return
+    if (sid && !state.sessionId && state.jarvisSessionID && sid !== state.jarvisSessionID) return
+    log("agent tool turnOff", { sessionID: sid || null })
     if (!state.active && !state.question && !state.qCapture) return
     turnOff("agent-tool")
   }
@@ -1553,6 +1693,10 @@ module.exports = plugin.defineWindow((ctx) => {
       finishWakeIdle()
       return
     }
+    if (NEW_SESSION_RE.test(text) && text.length < 80) {
+      openNewSession("voice-intent")
+      return
+    }
     if (OFF_RE.test(text) && text.length < 60) {
       if (state.jarvisSessionID) rpc("interrupt", { sessionID: state.jarvisSessionID }).catch(() => {})
       turnOff("voice-intent")
@@ -1939,12 +2083,7 @@ module.exports = plugin.defineWindow((ctx) => {
     group: "Jarvis",
     slash: { name: "jarvis-new" },
     run: () => {
-      const dir = state.directory || (Composer.Active() ? Composer.Directory() : undefined)
-      try {
-        Tabs.Open(dir ? { directory: dir } : undefined)
-      } catch {}
-      state.jarvisSessionID = null
-      state.phase = "idle"
+      openNewSession("command")
     },
   })
 

@@ -63,6 +63,20 @@ export const JarvisRpc = Rpc.define({
         additionalProperties: false,
       },
     },
+    sessionAgent: {
+      input: {
+        type: "object",
+        properties: { sessionID: { type: "string" } },
+        required: ["sessionID"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: { agent: { type: "string" } },
+        required: ["agent"],
+        additionalProperties: false,
+      },
+    },
     ask: {
       input: {
         type: "object",
@@ -244,6 +258,16 @@ export const JarvisRpc = Rpc.define({
       },
     },
     turnOff: {
+      schema: {
+        type: "object",
+        properties: {
+          reason: { type: "string" },
+          sessionID: { type: "string" },
+        },
+        additionalProperties: false,
+      },
+    },
+    newSession: {
       schema: {
         type: "object",
         properties: {

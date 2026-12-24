@@ -68,6 +68,13 @@ export async function registerJarvisTools(deps: ToolDeps) {
     return "Голосовой режим Джарвиса выключен. Коротко попрощайся с пользователем — эта реплика уже не будет озвучена."
   }
 
+  const runNewSession = async (context: any, _input: any) => {
+    const sessionID = String(context?.sessionID || "")
+    await deps.emit("newSession", { reason: "agent-tool", sessionID })
+    await deps.probeLog(`${new Date().toISOString()} tool jarvis_new_session session=${sessionID}`)
+    return "Новая сессия открыта, старая сессия сохранена; голосовой режим Джарвиса выключен. Эта реплика не будет озвучена — ничего не добавляй."
+  }
+
   const runModel = async (context: any, input: any) => {
     const raw: any = input || {}
     const action = String(raw.action || "").trim().toLowerCase()
@@ -238,12 +245,15 @@ export async function registerJarvisTools(deps: ToolDeps) {
   // Plain async execute: the runtime awaits the returned Result directly (an Effect object would
   // be treated as the Result itself and fail output validation).
   const wrap = (name: string, fn: (context: any, input: any) => Promise<string>) => async (input: any, context: any) => {
-    // Jarvis mode = the jarvis agent itself, or any agent while the Jarvis voice mode is active
-    // (e.g. /jarvis in a Build session: voiceState active=true comes from the GUI half).
-    const jarvisMode = context?.agent === JARVIS_AGENT_ID || Boolean(deps.voice.active)
+    // Jarvis mode = the jarvis agent itself, or the active voice mode in THIS conversation
+    // (voiceState comes from the GUI half; an active voice session elsewhere doesn't count).
+    const voiceHere = Boolean(
+      deps.voice.active && (!deps.voice.sessionID || deps.voice.sessionID === String(context?.sessionID || "")),
+    )
+    const jarvisMode = context?.agent === JARVIS_AGENT_ID || voiceHere
     if (!jarvisMode) {
       await deps.probeLog(
-        `${new Date().toISOString()} tool ${name} denied agent=${context?.agent || "?"} voice=${Boolean(deps.voice.active)} session=${context?.sessionID || "?"}`,
+        `${new Date().toISOString()} tool ${name} denied agent=${context?.agent || "?"} voice=${Boolean(deps.voice.active)} voiceSession=${deps.voice.sessionID || "-"} session=${context?.sessionID || "?"}`,
       )
       return { output: NOT_JARVIS, content: NOT_JARVIS }
     }
@@ -301,6 +311,14 @@ export async function registerJarvisTools(deps: ToolDeps) {
       execute: wrap("jarvis_thinking", runThinking),
     })
     editor.add({
+      name: "jarvis_new_session",
+      description:
+        "Открывает новую сессию (новый чат) в текущей папке проекта; старая сессия сохраняется, голосовой режим Джарвиса выключается. Вызывай, когда пользователь просит открыть новую сессию, новый чат или начать заново (только агент jarvis / голосовой режим).",
+      input: { type: "object", properties: {}, additionalProperties: false },
+      output: Schema.String,
+      execute: wrap("jarvis_new_session", runNewSession),
+    })
+    editor.add({
       name: "jarvis_skills",
       description:
         "Ищет и показывает доступные скиллы OpenCode (только агент jarvis). Используй, когда пользователь спрашивает про скиллы, готовые инструкции или что ты умеешь. query — слова для поиска по имени и описанию; без query — первые скиллы списка.",
@@ -347,7 +365,7 @@ export async function registerJarvisTools(deps: ToolDeps) {
     })
   })
   await deps.probeLog(
-    `${new Date().toISOString()} jarvis tools registered: jarvis_off, jarvis_model, jarvis_thinking, jarvis_skills, jarvis_question`,
+    `${new Date().toISOString()} jarvis tools registered: jarvis_off, jarvis_new_session, jarvis_model, jarvis_thinking, jarvis_skills, jarvis_question`,
   )
   return registration
 }
