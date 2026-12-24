@@ -379,7 +379,7 @@ export default Plugin.define({
     await probeLog(`--- server setup ${new Date().toISOString()} opencode=${ctx.app.version} ---`)
 
     // Voice state tracked from the GUI half (voiceState RPC) and pending voice questions.
-    const voice = { active: false, sessionID: "" }
+    const voice = { active: false, sessionID: "", client: "" }
     const pendingQuestions = new Map<string, PendingQuestion>()
 
     // Voice agent: spoken Russian answers, working commentary and Jarvis voice tools.
@@ -499,11 +499,37 @@ export default Plugin.define({
       },
 
       voiceState: async (input) => {
-        const { active, sessionID } = input as { active: boolean; sessionID?: string }
-        const changedState = voice.active !== Boolean(active) || (sessionID !== undefined && voice.sessionID !== sessionID)
-        voice.active = Boolean(active)
-        if (sessionID !== undefined) voice.sessionID = String(sessionID || "")
-        if (changedState) await probeLog(`${new Date().toISOString()} voice state active=${voice.active} session=${voice.sessionID || "-"}`)
+        const { active, sessionID, client } = input as { active: boolean; sessionID?: string; client?: string }
+        const who = String(client || "").trim()
+        const owner = voice.client || ""
+        const sid = sessionID === undefined ? undefined : String(sessionID || "")
+        if (active) {
+          // A phone call owns server-side voice state while it runs; the desktop GUI waking up
+          // for the same session must not steal it (the phone would lose tools/questions).
+          if (owner === "mobile" && who && who !== "mobile" && voice.active) {
+            await probeLog(`${new Date().toISOString()} voice state rejected owner=${owner} client=${who}`)
+            return { ok: false }
+          }
+          const changedState = !voice.active || voice.sessionID !== (sid ?? voice.sessionID) || owner !== (who || owner)
+          voice.active = true
+          voice.client = who || owner || "unknown"
+          if (sid !== undefined) voice.sessionID = sid
+          if (changedState) await probeLog(`${new Date().toISOString()} voice state active=true session=${voice.sessionID || "-"} client=${voice.client}`)
+          return { ok: true }
+        }
+        if (owner && who !== owner) {
+          await probeLog(`${new Date().toISOString()} voice state off ignored owner=${owner} client=${who || "-"}`)
+          return { ok: true }
+        }
+        if (sid !== undefined && voice.sessionID && sid !== voice.sessionID && who !== "desktop") {
+          await probeLog(`${new Date().toISOString()} voice state off ignored session mismatch owner=${owner} client=${who || "-"}`)
+          return { ok: true }
+        }
+        const changedState = voice.active || owner !== ""
+        voice.active = false
+        voice.client = ""
+        if (sid !== undefined) voice.sessionID = sid
+        if (changedState) await probeLog(`${new Date().toISOString()} voice state active=false session=${voice.sessionID || "-"}`)
         return { ok: true }
       },
 

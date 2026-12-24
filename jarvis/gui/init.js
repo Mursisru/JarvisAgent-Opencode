@@ -246,7 +246,7 @@ module.exports = plugin.defineWindow((ctx) => {
     if (pendingQuestion && pendingQuestion.kind !== "permission") {
       rpc("questionReply", { id: pendingQuestion.id, cancelled: true, reason: "jarvis-off" }).catch(() => {})
     }
-    rpc("voiceState", { active: false }).catch(() => {})
+    rpc("voiceState", { active: false, client: "desktop" }).catch(() => {})
     state.active = false
     state.wakeFlow = false
     state.waking = false
@@ -913,7 +913,7 @@ module.exports = plugin.defineWindow((ctx) => {
     if (state.active || state.capture || state.capturePending || state.speaking || state.question || state.phase !== "idle") {
       turnOff("new-session", { quiet: true })
     } else {
-      rpc("voiceState", { active: false }).catch(() => {})
+      rpc("voiceState", { active: false, client: "desktop" }).catch(() => {})
     }
     state.jarvisSessionID = null
     state.pendingSessionID = null
@@ -999,7 +999,7 @@ module.exports = plugin.defineWindow((ctx) => {
     state.wakeFlow = wake === true
     state.wakeToken = (state.wakeToken || 0) + 1
     state.idleOffToken = (state.idleOffToken || 0) + 1
-    rpc("voiceState", { active: true, sessionID: state.sessionId || state.jarvisSessionID || "" }).catch(() => {})
+    rpc("voiceState", { active: true, sessionID: state.sessionId || state.jarvisSessionID || "", client: "desktop" }).then((res) => { if (res && res.ok === false) turnOff("busy", { quiet: true }) }).catch(() => {})
     syncWake()
     state.hideSeq++
     state.resumeSeq++
@@ -1320,18 +1320,11 @@ module.exports = plugin.defineWindow((ctx) => {
   function onQuestionEvent(d) {
     if (!d || !d.id) return
     const sid = String(d.sessionID || "")
-    if (!state.active) {
-      rpc("questionReply", { id: d.id, cancelled: true, reason: "inactive" }).catch(() => {})
-      return
-    }
-    if (sid && state.sessionId && sid !== state.sessionId) {
-      rpc("questionReply", { id: d.id, cancelled: true, reason: "not-visible" }).catch(() => {})
-      return
-    }
-    if (sid && !state.sessionId && state.jarvisSessionID && sid !== state.jarvisSessionID) {
-      rpc("questionReply", { id: d.id, cancelled: true, reason: "session-mismatch" }).catch(() => {})
-      return
-    }
+    // Another client (the paired phone) may own the active call: an inactive or differently
+    // scoped desktop window must not cancel its question; only this window's active session answers.
+    if (!state.active) return
+    if (sid && state.sessionId && sid !== state.sessionId) return
+    if (sid && !state.sessionId && state.jarvisSessionID && sid !== state.jarvisSessionID) return
     const options = Array.isArray(d.options)
       ? d.options
           .map((o) =>
@@ -1614,7 +1607,7 @@ module.exports = plugin.defineWindow((ctx) => {
     if (state.capture || state.capturePending || state.speaking || state.speechQueue.length || state.pending > 0) return
     if (!state.active) return
     state.active = false
-    rpc("voiceState", { active: false }).catch(() => {})
+    rpc("voiceState", { active: false, client: "desktop" }).catch(() => {})
     notifyChanged()
   }
 
@@ -1649,7 +1642,7 @@ module.exports = plugin.defineWindow((ctx) => {
       state.streamText = ""
     }
     state.active = true
-    rpc("voiceState", { active: true, sessionID: state.sessionId || state.jarvisSessionID || "" }).catch(() => {})
+    rpc("voiceState", { active: true, sessionID: state.sessionId || state.jarvisSessionID || "", client: "desktop" }).then((res) => { if (res && res.ok === false) turnOff("busy", { quiet: true }) }).catch(() => {})
     state.waking = true
     state.idleOffToken = (state.idleOffToken || 0) + 1
     state.phase = "listening"
@@ -1769,7 +1762,7 @@ module.exports = plugin.defineWindow((ctx) => {
       // Server restart resets its voice.active flag; a fresh wake status means the server is
       // back, so re-sync the flag while the voice mode is still active in this window.
       if (state.active) {
-        rpc("voiceState", { active: true, sessionID: state.sessionId || state.jarvisSessionID || "" }).catch(() => {})
+        rpc("voiceState", { active: true, sessionID: state.sessionId || state.jarvisSessionID || "", client: "desktop" }).then((res) => { if (res && res.ok === false) turnOff("busy", { quiet: true }) }).catch(() => {})
       }
       state.wakeStatus = String(d.state || "")
       if (d.error) state.wakeStatus += ": " + String(d.error).slice(0, 80)
@@ -2123,7 +2116,7 @@ module.exports = plugin.defineWindow((ctx) => {
     if (pendingQuestion && pendingQuestion.kind !== "permission") {
       rpc("questionReply", { id: pendingQuestion.id, cancelled: true, reason: "dispose" }).catch(() => {})
     }
-    rpc("voiceState", { active: false }).catch(() => {})
+    rpc("voiceState", { active: false, client: "desktop" }).catch(() => {})
     state.waking = false
     state.wakeToken = (state.wakeToken || 0) + 1
     for (const conn of state.eventConns) conn.Disconnect()

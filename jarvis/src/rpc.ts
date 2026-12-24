@@ -186,6 +186,7 @@ export const JarvisRpc = Rpc.define({
         properties: {
           active: { type: "boolean" },
           sessionID: { type: "string" },
+          client: { type: "string" },
         },
         required: ["active"],
         additionalProperties: false,
