@@ -46,28 +46,41 @@ module.exports = plugin.defineWindow((ctx) => {
   try {
     Windows = ctx.GetService("Windows")
   } catch {}
+  let Dialog = null
+  try {
+    Dialog = ctx.GetService("Dialog")
+  } catch {}
 
   const changed = ctx.CreateSignal()
   const settingsStore = Store.Value("jarvis.settings", DEFAULTS)
-  const wakeWordEditor =
-    typeof ctx.CreateEditor === "function" ? ctx.CreateEditor(String(getSettings().wakeWord || DEFAULTS.wakeWord)) : null
-  if (wakeWordEditor && wakeWordEditor.FocusChanged && typeof wakeWordEditor.FocusChanged.Connect === "function") {
-    wakeWordEditor.FocusChanged.Connect((focused) => {
-      if (!focused) applyWakeWordEditor()
-    })
-  }
   const DOUBLE_CLICK_MS = 450
 
-  function applyWakeWordEditor() {
-    if (!wakeWordEditor) return
-    const value =
-      String(wakeWordEditor.Text() || "")
-        .trim()
-        .replace(/\s+/g, " ")
-        .slice(0, 40) || "джарвис"
-    if (value !== String(getSettings().wakeWord || "")) {
+  async function promptWakeWord() {
+    if (!Dialog || typeof Dialog.PromptAsync !== "function") {
+      Toast.Info("Jarvis", "Ввод слова пробуждения недоступен в этой версии OpenCode")
+      return
+    }
+    const current = String(getSettings().wakeWord || "джарвис")
+    try {
+      const input = await Dialog.PromptAsync({
+        title: "Слово пробуждения",
+        body: "Своё слово или фраза из 1–2 слов. Пусто или «джарвис» — стандартный вариант.",
+        initial: current,
+        placeholder: "джарвис",
+        confirmLabel: "Сохранить",
+        cancelLabel: "Отмена",
+      })
+      if (input === null || input === undefined) return
+      const value =
+        String(input)
+          .trim()
+          .replace(/\s+/g, " ")
+          .slice(0, 40) || "джарвис"
       setSetting("wakeWord", value)
       syncWake()
+      Toast.Info("Jarvis", `Слово пробуждения: ${value}`)
+    } catch (error) {
+      log("wake word prompt error", String((error && error.message) || error))
     }
   }
 
@@ -1838,16 +1851,16 @@ module.exports = plugin.defineWindow((ctx) => {
           row(
             "wake-phrase",
             "Слово пробуждения",
-            "Своё слово или фраза (1–2 слова), например «компьютер» или «слушай джарвис» (Enter — сохранить). Пусто или «джарвис» — стандартный вариант с распознаванием вариантов",
-            wakeWordEditor
-              ? ui.field({
-                  key: "wakeWordField",
-                  w: 220,
-                  editor: wakeWordEditor,
-                  placeholder: "джарвис",
-                  onSubmit: view.Handler(() => applyWakeWordEditor()),
-                })
-              : ui.text(String(s.wakeWord || "джарвис"), { size: 12, color: "text-weak" }),
+            `Сейчас: «${String(s.wakeWord || "джарвис")}». Своё слово или фраза из 1–2 слов, например «компьютер» или «слушай джарвис»; пусто или «джарвис» — стандартный вариант`,
+            ui.button({
+              key: "wakeWordBtn",
+              text: "Изменить…",
+              size: "small",
+              variant: "outline",
+              onPress: view.Handler(() => {
+                void promptWakeWord()
+              }),
+            }),
           ),
           row("vad-silence", "Пауза для отправки, мс", "Сколько тишины ждать после речи", slider("vadSilenceMs", 400, 2000, 100)),
           row(
