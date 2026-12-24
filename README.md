@@ -22,3 +22,7 @@ jarvis/   пакет плагина (server + gui + wake + test)
 docs/     план, статус, бенчмарки
 temp/     временные файлы разработки
 ```
+
+## Лицензия
+
+Код — [MIT](LICENSE). Модели и бинарники (Silero, Piper, Vosk, whisper.cpp) в репозиторий не входят и распространяются под своими лицензиями — см. [`jarvis/README.md`](jarvis/README.md).
