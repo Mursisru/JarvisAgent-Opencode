@@ -1,0 +1,43 @@
+{
+  "name": "opencode-jarvis",
+  "version": "0.1.0",
+  "license": "MIT",
+  "author": "Mursisru",
+  "homepage": "https://github.com/Mursisru/JarvisAgent-Opencode#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Mursisru/JarvisAgent-Opencode.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Mursisru/JarvisAgent-Opencode/issues"
+  },
+  "private": true,
+  "type": "module",
+  "description": "Jarvis voice agent plugin for OpenCode Desktop: wake word, STT, Russian/English TTS, captions, floating indicator",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "jarvis",
+    "voice-assistant",
+    "tts",
+    "stt",
+    "wake-word",
+    "silero",
+    "piper",
+    "vosk"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./rpc": "./src/rpc.ts",
+    "./gui-experimental": "./gui/plugin.toml"
+  },
+  "files": [
+    "src",
+    "gui",
+    "wake"
+  ],
+  "dependencies": {
+    "@opencode/plugin": "2.6.7",
+    "msedge-tts": "2.1.1"
+  }
+}

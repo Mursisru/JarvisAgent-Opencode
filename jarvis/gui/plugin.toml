@@ -1,0 +1,14 @@
+id = "jarvis"
+name = "Jarvis"
+version = "0.1.0"
+contract = "1.22"
+description = "Jarvis voice assistant for OpenCode Desktop"
+license = "MIT"
+authors = ["Mursisru"]
+homepage = "https://github.com/Mursisru/JarvisAgent-Opencode"
+entry = "init.js"
+os = ["windows"]
+capabilities = ["microphone", "server-rpc", "windows"]
+
+[[stores]]
+name = "jarvis.sessions"

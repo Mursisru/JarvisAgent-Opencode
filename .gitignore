@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+jarvis/node_modules/
+
+# Local development files: scripts, logs, screenshots, backups, TTS output
+temp/
+*.log
+
+# Agent local memory
+.opencode/memory/
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
